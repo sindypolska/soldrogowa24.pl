@@ -489,6 +489,15 @@
   }
   .field textarea{min-height:5.2rem;resize:vertical}
   .field input::placeholder,.field textarea::placeholder{color:var(--faint)}
+  .field[hidden]{display:none}
+  .field .req{color:var(--accent-bright)}
+  .field .field-hint{margin:.5rem 0 0;font-size:.9rem;color:var(--muted)}
+  .field .field-hint.error{color:#ffb3c6;font-weight:600}
+  .field .field-hint.ok{color:#93e6c4}
+  .field input[aria-invalid="true"]{border-color:#ff8fab}
+  .btn[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
+  .btn-primary[aria-disabled="true"]:hover{background:var(--accent)}
+  .btn-ghost[aria-disabled="true"]:hover{border-color:rgba(227,215,255,.45)}
   .seg{display:flex;gap:.5rem}
   .seg label{
     flex:1;display:flex;align-items:center;justify-content:center;gap:.45rem;
@@ -829,7 +838,7 @@
   <div class="wrap">
     <p class="kicker reveal">Kontakt</p>
     <h2 class="reveal">Zapytaj o ofertę</h2>
-    <p class="lead reveal">Wypełnij pola, a gotowe zapytanie wyślesz e-mailem na <a href="mailto:biuro@sindy.pl">biuro@sindy.pl</a> albo skopiujesz jednym kliknięciem. Podaj produkt, ilość i miejscowość — reszta pójdzie sprawnie.</p>
+    <p class="lead reveal">Wypełnij pola, a gotowe zapytanie wyślesz e-mailem na <a href="mailto:biuro@sindy.pl">biuro@sindy.pl</a> albo skopiujesz jednym kliknięciem. Podaj produkt, ilość i miejscowość, a przy zapytaniu hurtowym także NIP firmy — reszta pójdzie sprawnie.</p>
 
     <div class="contact-grid">
       <form id="enquiryForm" class="reveal" autocomplete="off">
@@ -852,6 +861,12 @@
             <label><input type="radio" name="kind" value="hurt" checked /> Hurt</label>
             <label><input type="radio" name="kind" value="detal" /> Detal</label>
           </div>
+        </div>
+        <div class="field" id="nipField">
+          <label for="fNip">NIP firmy <span class="req" aria-hidden="true">*</span></label>
+          <input type="text" id="fNip" inputmode="numeric" autocomplete="off"
+                 placeholder="np. 123-456-32-18" aria-required="true" aria-describedby="nipHint" />
+          <p class="field-hint" id="nipHint">Wymagany przy zapytaniu hurtowym — bez NIP-u nie wyślesz zapytania.</p>
         </div>
         <div class="field">
           <label for="fQty">Ilość</label>
@@ -1421,6 +1436,9 @@
 
   /* ================= Formularz zapytania ================= */
   var fProduct = document.getElementById("fProduct");
+  var nipField = document.getElementById("nipField");
+  var fNip = document.getElementById("fNip");
+  var nipHint = document.getElementById("nipHint");
   var fQty = document.getElementById("fQty");
   var fCity = document.getElementById("fCity");
   var fMsg = document.getElementById("fMsg");
@@ -1428,6 +1446,58 @@
   var mailBtn = document.getElementById("mailBtn");
   var copyBtn = document.getElementById("copyBtn");
   var copyStatus = document.getElementById("copyStatus");
+  var nipTouched = false;
+
+  function isWholesale() {
+    var kind = document.querySelector('input[name="kind"]:checked');
+    return !kind || kind.value === "hurt";
+  }
+  function nipDigits() {
+    return fNip.value.replace(/\D/g, "").slice(0, 10);
+  }
+  function formatNip(digits) {
+    return [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6, 8), digits.slice(8, 10)]
+      .filter(function (part) { return part; })
+      .join("-");
+  }
+  function isValidNip() {
+    var digits = nipDigits();
+    if (digits.length !== 10) return false;
+    var weights = [6, 5, 7, 2, 3, 4, 5, 6, 7];
+    var sum = 0;
+    for (var i = 0; i < 9; i++) sum += weights[i] * Number(digits.charAt(i));
+    var check = sum % 11;
+    return check !== 10 && check === Number(digits.charAt(9));
+  }
+  function nipReady() {
+    return !isWholesale() || isValidNip();
+  }
+  function updateNipHint() {
+    if (!isWholesale()) return;
+    if (isValidNip()) {
+      nipHint.textContent = "NIP wygląda poprawnie.";
+      nipHint.className = "field-hint ok";
+      fNip.removeAttribute("aria-invalid");
+    } else if (nipTouched) {
+      nipHint.textContent = nipDigits().length === 0
+        ? "Podaj NIP firmy — jest wymagany przy zapytaniu hurtowym."
+        : "Sprawdź NIP — powinien mieć 10 cyfr i poprawną sumę kontrolną.";
+      nipHint.className = "field-hint error";
+      fNip.setAttribute("aria-invalid", "true");
+    } else {
+      nipHint.textContent = "Wymagany przy zapytaniu hurtowym — bez NIP-u nie wyślesz zapytania.";
+      nipHint.className = "field-hint";
+      fNip.removeAttribute("aria-invalid");
+    }
+  }
+  function requireNip() {
+    if (nipReady()) return true;
+    nipTouched = true;
+    updateNipHint();
+    copyStatus.textContent = "Uzupełnij poprawny NIP firmy, aby wysłać zapytanie hurtowe.";
+    fNip.focus();
+    return false;
+  }
 
   function enquiryText() {
     var kind = document.querySelector('input[name="kind"]:checked');
@@ -1435,6 +1505,11 @@
       "Dzień dobry,",
       "proszę o ofertę na: " + fProduct.value + " (" + (kind ? kind.value : "hurt") + ")."
     ];
+    if (isWholesale()) {
+      lines.push(isValidNip()
+        ? "NIP firmy: " + formatNip(nipDigits()) + "."
+        : "NIP firmy: (uzupełnij — wymagany przy hurcie)");
+    }
     if (fQty.value.trim()) lines.push("Ilość: " + fQty.value.trim() + ".");
     if (fCity.value.trim()) lines.push("Miejscowość dostawy: " + fCity.value.trim() + ".");
     if (fMsg.value.trim()) lines.push(fMsg.value.trim());
@@ -1442,6 +1517,13 @@
     return lines.join("\n");
   }
   function syncPreview() {
+    var wholesale = isWholesale();
+    nipField.hidden = !wholesale;
+    fNip.required = wholesale;
+    updateNipHint();
+    var ready = nipReady();
+    mailBtn.setAttribute("aria-disabled", ready ? "false" : "true");
+    copyBtn.setAttribute("aria-disabled", ready ? "false" : "true");
     var text = enquiryText();
     preview.textContent = text;
     if (mailBtn) {
@@ -1454,13 +1536,30 @@
     el.addEventListener("input", syncPreview);
     el.addEventListener("change", syncPreview);
   });
+  fNip.addEventListener("input", function () {
+    var formatted = formatNip(nipDigits());
+    if (fNip.value !== formatted) fNip.value = formatted;
+    syncPreview();
+  });
+  fNip.addEventListener("blur", function () {
+    if (fNip.value.trim()) nipTouched = true;
+    updateNipHint();
+  });
   document.querySelectorAll('input[name="kind"]').forEach(function (el) {
     el.addEventListener("change", syncPreview);
+  });
+  mailBtn.addEventListener("click", function (event) {
+    if (!requireNip()) event.preventDefault();
+  });
+  document.getElementById("enquiryForm").addEventListener("submit", function (event) {
+    event.preventDefault();
+    requireNip();
   });
   syncPreview();
 
   var statusTimer = null;
   copyBtn.addEventListener("click", function () {
+    if (!requireNip()) return;
     var text = enquiryText();
     function done(ok) {
       copyStatus.textContent = ok
